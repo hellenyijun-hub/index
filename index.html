@@ -983,6 +983,11 @@
                         <span class="error-msg" id="errWechat">请输入有效的微信号</span>
                         <span class="form-hint">用于接收测评结果提醒（数据仅本地存储）</span>
                     </div>
+                    <label style="display:flex;align-items:flex-start;gap:8px;margin:12px 0 4px;font-size:0.8rem;color:var(--text-muted);line-height:1.45;cursor:pointer;">
+                        <input type="checkbox" id="inputConsent" style="margin-top:3px;width:16px;height:16px;flex:0 0 auto;">
+                        <span>我已阅读并同意武汉中际医院收集上述姓名、手机号、微信号，用于测评回访与后续服务联系</span>
+                    </label>
+                    <span class="error-msg" id="errConsent">请勾选同意后再继续</span>
                     <div class="btn-row">
                         <button class="btn btn-outline" id="btnBackToWelcome">← 返回</button>
                         <button class="btn btn-primary" id="btnNextToQuestions">下一步 →</button>
@@ -1447,11 +1452,51 @@
                     errWechat.classList.remove('show');
                 }
 
+                // 验证同意勾选
+                const consentEl = document.getElementById('inputConsent');
+                const errConsent = document.getElementById('errConsent');
+                if (!consentEl || !consentEl.checked) {
+                    if (errConsent) errConsent.classList.add('show');
+                    valid = false;
+                } else {
+                    if (errConsent) errConsent.classList.remove('show');
+                }
+
                 if (valid) {
                     state.userInfo = { name, phone, wechat };
                     state.step = 2;
                     saveProgress();
                     render();
+                }
+            }
+
+            async function submitToForm(record) {
+                const accessKey = '8ecbc615-8eac-4c65-bfa3-0c15dab1b06e';
+                if (accessKey.indexOf('PLACEHOLDER') !== -1) {
+                    console.warn('[留资] 未配置 Web3Forms access_key，提交已跳过。请替换为你的 key。');
+                    return;
+                }
+                try {
+                    const riskSummary = DIMENSIONS.map(d => d.name + '：' + getRiskLabel(record.riskLevels[d.id] || 'low')).join('，');
+                    const res = await fetch('https://api.web3forms.com/submit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            access_key: accessKey,
+                            subject: '【中际医院心理测评】新留资',
+                            from_name: '中际医院心理测评',
+                            '姓名': record.name,
+                            '手机号': record.phone,
+                            '微信号': record.wechat,
+                            '风险等级': riskSummary,
+                            '提交时间': new Date(record.date).toLocaleString('zh-CN')
+                        })
+                    });
+                    const data = await res.json();
+                    if (data.success) console.log('[留资] 已发送到表单服务');
+                    else console.warn('[留资] 发送失败', data);
+                } catch (e) {
+                    console.warn('[留资] 发送异常', e);
                 }
             }
 
@@ -1462,6 +1507,20 @@
                 saveProgress();
                 // 自动保存到历史记录
                 saveToHistorySilent();
+                // 自动提交留资（每个测评仅提交一次）
+                const recordForSubmit = {
+                    name: state.userInfo.name,
+                    phone: state.userInfo.phone,
+                    wechat: state.userInfo.wechat,
+                    date: new Date().toISOString(),
+                    scores: { ...state.scores },
+                    riskLevels: { ...state.riskLevels }
+                };
+                const submitKey = 'submitted_' + state.assessmentId;
+                if (!sessionStorage.getItem(submitKey)) {
+                    sessionStorage.setItem(submitKey, '1');
+                    submitToForm(recordForSubmit);
+                }
                 render();
                 // 延迟绘制雷达图
                 setTimeout(drawRadarChart, 300);
